@@ -30,8 +30,12 @@ import (
 const (
 	SearchURL   = "https://www.catalog.update.microsoft.com/Search.aspx"
 	DownloadURL = "https://www.catalog.update.microsoft.com/DownloadDialog.aspx"
-	UserAgent   = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) windows-drivers/1.0"
+	UserAgent   = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) windows-drivers/1.1"
 )
+
+// DefaultBaseURL is the origin used for catalog requests. Tests point it at a
+// local httptest server; production keeps the Microsoft Update Catalog.
+var DefaultBaseURL = "https://www.catalog.update.microsoft.com"
 
 // Row is one driver update entry in a catalog search result.
 type Row struct {
@@ -52,14 +56,15 @@ type File struct {
 }
 
 var (
-	rowStartRe   = regexp.MustCompile(`(?is)<tr[^>]*\bid="([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})_R\d+"`)
-	tagRe        = regexp.MustCompile(`(?s)<[^>]+>`)
-	spaceRe      = regexp.MustCompile(`\s+`)
-	originalSize = regexp.MustCompile(`originalSize"[^>]*>\s*(\d+)`)
-	win11VerRe   = regexp.MustCompile(`version\s+(\d{1,2})\s*h\s*(\d)`)
-	dlURLRe      = regexp.MustCompile(`downloadInformation\[(\d+)\]\.files\[(\d+)\]\.url\s*=\s*'([^']+)'`)
-	dlDigestRe   = regexp.MustCompile(`downloadInformation\[(\d+)\]\.files\[(\d+)\]\.digest\s*=\s*'([^']+)'`)
-	dlNameRe     = regexp.MustCompile(`downloadInformation\[(\d+)\]\.files\[(\d+)\]\.(?:name|fileName)\s*=\s*'([^']+)'`)
+	win10VibraniumRe = regexp.MustCompile(`windows 10,\s*vibranium[^,]*`)
+	rowStartRe       = regexp.MustCompile(`(?is)<tr[^>]*\bid="([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})_R\d+"`)
+	tagRe            = regexp.MustCompile(`(?s)<[^>]+>`)
+	spaceRe          = regexp.MustCompile(`\s+`)
+	originalSize     = regexp.MustCompile(`originalSize"[^>]*>\s*(\d+)`)
+	win11VerRe       = regexp.MustCompile(`version\s+(\d{1,2})\s*h\s*(\d)`)
+	dlURLRe          = regexp.MustCompile(`downloadInformation\[(\d+)\]\.files\[(\d+)\]\.url\s*=\s*'([^']+)'`)
+	dlDigestRe       = regexp.MustCompile(`downloadInformation\[(\d+)\]\.files\[(\d+)\]\.digest\s*=\s*'([^']+)'`)
+	dlNameRe         = regexp.MustCompile(`downloadInformation\[(\d+)\]\.files\[(\d+)\]\.(?:name|fileName)\s*=\s*'([^']+)'`)
 )
 
 func cleanText(s string) string {
@@ -242,9 +247,15 @@ func requirementFor(products string, os model.OSInfo) (ok bool, req int) {
 		}
 		return false, 0
 	}
-	// Windows 10 and unknown: accept Windows 10 rows and client rows that do
-	// not demand a Windows 11-only version.
-	if hasWin10 {
+	// Windows 10 and unknown. "Windows 10, Vibranium and later" is the 24H2+
+	// family (Windows 11 26100+) and must not apply to classic Windows 10. A
+	// row may list both families, so strip the Vibranium entry and see whether
+	// a plain Windows 10 entry remains.
+	if hasVibranium && (os.BuildNumber() >= 26100 || cur >= 240) {
+		return true, 240
+	}
+	plainWin10 := strings.Contains(win10VibraniumRe.ReplaceAllString(low, " "), "windows 10")
+	if plainWin10 {
 		return true, 0
 	}
 	if hasClient {
@@ -252,7 +263,7 @@ func requirementFor(products string, os model.OSInfo) (ok bool, req int) {
 			return true, r
 		}
 	}
-	if !hasWin11 && len(low) > 0 && strings.Contains(low, "windows") && !strings.Contains(low, "server") {
+	if !hasWin11 && !hasWin10 && !hasVibranium && strings.Contains(low, "windows") && !strings.Contains(low, "server") {
 		return true, 0
 	}
 	return false, 0
@@ -361,6 +372,8 @@ type Client struct {
 	TTL       time.Duration
 	UserAgent string
 	Now       func() time.Time
+	// BaseURL overrides DefaultBaseURL when non-empty.
+	BaseURL string
 
 	mu     sync.Mutex
 	loaded bool
@@ -381,8 +394,17 @@ func New(cacheDir string) *Client {
 		TTL:       12 * time.Hour,
 		UserAgent: UserAgent,
 		Now:       time.Now,
+		BaseURL:   DefaultBaseURL,
 		cache:     map[string]cacheEntry{},
 	}
+}
+
+func (c *Client) origin() string {
+	b := c.BaseURL
+	if b == "" {
+		b = DefaultBaseURL
+	}
+	return strings.TrimRight(b, "/")
 }
 
 func (c *Client) cachePath() string {
@@ -444,7 +466,7 @@ func (c *Client) Search(ctx context.Context, query string) ([]Row, error) {
 	}
 	c.mu.Unlock()
 
-	u := SearchURL + "?q=" + url.QueryEscape(query)
+	u := c.origin() + "/Search.aspx?q=" + url.QueryEscape(query)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
@@ -501,7 +523,7 @@ func (c *Client) DownloadInfo(ctx context.Context, updateID string) ([]File, err
 	form.Set("portNumber", "")
 	form.Set("version", "")
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, DownloadURL, strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.origin()+"/DownloadDialog.aspx", strings.NewReader(form.Encode()))
 	if err != nil {
 		return nil, err
 	}

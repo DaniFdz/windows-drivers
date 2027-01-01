@@ -251,6 +251,17 @@ func Report() *model.Report {
 		})
 	}
 
+	// Demo catalog updates carry placeholder download details on the reserved
+	// .invalid TLD: the install path stays exercisable from the mock UI but can
+	// never contact a real host.
+	for i := range rep.Devices {
+		u := rep.Devices[i].Update
+		if u != nil && u.Source == model.SourceCatalog {
+			u.URL = "https://downloads.example.invalid/windows-drivers-demo/" + u.UpdateID + ".cab"
+			u.Digest = "AAAAAAAAAAAAAAAAAAAAAAAAAAA="
+			u.FileName = u.UpdateID + ".cab"
+		}
+	}
 	finalize(rep)
 	return rep
 }

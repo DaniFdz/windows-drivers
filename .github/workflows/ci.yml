@@ -41,3 +41,90 @@ jobs:
             dist/windows-drivers.exe
             dist/windows-drivers.exe.sha256
           if-no-files-found: error
+
+  # Runs the whole pipeline on real Windows hardware (GitHub's own runner VM):
+  # the unit tests (including the synthetic "hardware zoo"), a read-only scan of
+  # the runner's devices, and the offscreen mock screenshots.
+  windows-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test on Windows
+        run: go test ./...
+
+      - name: Build executable
+        shell: pwsh
+        run: |
+          go run ./tools/genicon assets/icon.ico
+          go install github.com/akavel/rsrc@v0.10.2
+          $rsrc = Join-Path (go env GOPATH) 'bin\rsrc.exe'
+          & $rsrc -manifest assets/windows-drivers.manifest -ico assets/icon.ico -arch amd64 -o cmd/windows-drivers/rsrc.syso
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $version = '0.0.0-ci'
+          $m = Select-String -Path build.sh -Pattern 'VERSION="\$\{VERSION:-([0-9.]+)\}"'
+          if ($m) { $version = $m.Matches[0].Groups[1].Value }
+          go build -trimpath -ldflags "-H windowsgui -s -w -X github.com/DaniFdz/windows-drivers/internal/version.Version=$version" -o dist/windows-drivers.exe ./cmd/windows-drivers
+          if (-not (Test-Path dist/windows-drivers.exe)) { throw 'build produced no executable' }
+          (Get-Item dist/windows-drivers.exe).Length
+
+      - name: Scan this runner's real hardware (read-only, no catalog)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path ci-scan | Out-Null
+          $p = Start-Process -FilePath 'dist/windows-drivers.exe' -ArgumentList '--scan', '--json', '--no-catalog', '--out', 'ci-scan/report.json' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "scan exited with code $($p.ExitCode)" }
+          $r = Get-Content ci-scan/report.json -Raw | ConvertFrom-Json
+          "OS: $($r.os.caption) build $($r.os.build) ($($r.os.displayVersion), $($r.os.arch))"
+          "Machine: $($r.machine.computerName) / $($r.machine.cpuName) / $($r.machine.memorySummary)"
+          "Devices: total=$($r.stats.total) internal=$($r.stats.internal) rows=$($r.stats.rows) ok=$($r.stats.ok) outdated=$($r.stats.outdated) missing=$($r.stats.missing) problems=$($r.stats.problems)"
+          if ($r.notes) { "Notes: $($r.notes -join ' | ')" }
+          $errors = @()
+          if (-not $r.os.build -or [int]$r.os.build -le 0) { $errors += 'os.build is missing' }
+          if (-not $r.machine.computerName) { $errors += 'machine.computerName is missing' }
+          if ($r.stats.total -lt 5) { $errors += "expected at least 5 real hardware devices, got $($r.stats.total)" }
+          if ($r.stats.rows -lt 5) { $errors += "expected at least 5 device rows, got $($r.stats.rows)" }
+          if (-not $r.devices -or $r.devices.Count -lt 5) { $errors += 'devices array is too short' }
+          $noteText = ($r.notes -join "`n")
+          if ($noteText -match 'System inventory failed|Driver store could not be read') {
+            $errors += "scan reported an inventory failure: $noteText"
+          }
+          if ($errors.Count -gt 0) { throw ($errors -join '; ') }
+
+      - name: Render the mock views offscreen
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path ci-snaps | Out-Null
+          $shots = @(
+            @{ Name = 'drivers'; Args = @('--mock', '--ui-size', '1220x860', '--snapshot', 'ci-snaps/drivers.png') },
+            @{ Name = 'devices'; Args = @('--mock', '--view', 'devices', '--ui-size', '1220x860', '--snapshot', 'ci-snaps/devices.png') },
+            @{ Name = 'fix'; Args = @('--mock', '--view', 'fix', '--select', 'Wi-Fi', '--ui-size', '1220x860', '--snapshot', 'ci-snaps/fix.png') },
+            @{ Name = 'about'; Args = @('--mock', '--view', 'about', '--ui-size', '1220x860', '--snapshot', 'ci-snaps/about.png') }
+          )
+          foreach ($shot in $shots) {
+            $p = Start-Process -FilePath 'dist/windows-drivers.exe' -ArgumentList $shot.Args -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "snapshot $($shot.Name) exited with code $($p.ExitCode)" }
+            $f = Get-Item "ci-snaps/$($shot.Name).png"
+            if ($f.Length -lt 15000) { throw "snapshot $($shot.Name) is suspiciously small ($($f.Length) bytes)" }
+            "snapshot $($shot.Name): $($f.Length) bytes"
+          }
+
+      - name: Upload Windows smoke results
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-smoke
+          path: |
+            ci-scan/report.json
+            ci-snaps/*.png
+          if-no-files-found: error

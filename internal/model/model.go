@@ -36,10 +36,18 @@ func (o OSInfo) BuildNumber() int {
 	if n, err := strconv.Atoi(strings.TrimSpace(o.Build)); err == nil {
 		return n
 	}
-	if parts := strings.Split(o.Version, "."); len(parts) > 0 {
-		if n, err := strconv.Atoi(parts[len(parts)-1]); err == nil {
-			return n
-		}
+	// Fall back to the version string: "10.0.26100.1742" (major.minor.build.
+	// revision) or the shorter "26100.1742" (build.revision).
+	parts := strings.Split(strings.TrimSpace(o.Version), ".")
+	candidate := ""
+	switch {
+	case len(parts) >= 3:
+		candidate = parts[2]
+	case len(parts) > 0:
+		candidate = parts[0]
+	}
+	if n, err := strconv.Atoi(strings.TrimSpace(candidate)); err == nil {
+		return n
 	}
 	return 0
 }
@@ -81,11 +89,12 @@ func (o OSInfo) Is64Bit() bool {
 }
 
 func (o OSInfo) ArchCode() string {
+	a := strings.ToLower(o.Arch)
+	if strings.Contains(a, "arm") {
+		return "arm64"
+	}
 	if o.Is64Bit() {
 		return "x64"
-	}
-	if strings.Contains(strings.ToLower(o.Arch), "arm") {
-		return "arm64"
 	}
 	return "x86"
 }

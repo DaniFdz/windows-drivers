@@ -223,15 +223,26 @@ func Run(ctx context.Context) (*Data, error) {
 		}
 		return nil, fmt.Errorf("inventory failed: %v: %s", err, msg)
 	}
-	out := stdout.Bytes()
+	d, err := Parse(stdout.Bytes())
+	if err != nil {
+		return nil, fmt.Errorf("inventory returned invalid JSON: %w", err)
+	}
+	return d, nil
+}
+
+// Parse decodes the JSON document printed by inventory.ps1. It tolerates a
+// UTF-8 BOM and leading noise before the opening brace.
+func Parse(out []byte) (*Data, error) {
 	out = bytes.TrimPrefix(out, []byte{0xEF, 0xBB, 0xBF})
-	// Tolerate any leading noise before the JSON object.
 	if i := bytes.IndexByte(out, '{'); i > 0 {
 		out = out[i:]
 	}
+	if j := bytes.LastIndexByte(out, '}'); j >= 0 && j+1 < len(out) {
+		out = out[:j+1]
+	}
 	var d Data
 	if err := json.Unmarshal(out, &d); err != nil {
-		return nil, fmt.Errorf("inventory returned invalid JSON: %w", err)
+		return nil, err
 	}
 	return &d, nil
 }

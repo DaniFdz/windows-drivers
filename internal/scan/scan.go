@@ -20,6 +20,17 @@ import (
 	"github.com/DaniFdz/windows-drivers/internal/version"
 )
 
+// Sources are injectable for tests. Production talks to Windows; tests swap
+// these for synthetic machines so hardware the author does not own can be
+// exercised end to end.
+var (
+	readInventory = func(ctx context.Context) (*inventory.Data, error) {
+		return inventory.RunWithTimeout(ctx, 120*time.Second)
+	}
+	enumerateDevices  = pnputil.EnumerateDevices
+	enumeratePackages = pnputil.EnumeratePackages
+)
+
 // Options controls a scan.
 type Options struct {
 	SkipCatalog        bool
@@ -62,15 +73,15 @@ func Run(ctx context.Context, opt Options) (*model.Report, error) {
 	wg.Add(3)
 	go func() {
 		defer wg.Done()
-		inv, invErr = inventory.RunWithTimeout(ctx, 120*time.Second)
+		inv, invErr = readInventory(ctx)
 	}()
 	go func() {
 		defer wg.Done()
-		devRows, devErr = pnputil.EnumerateDevices(ctx)
+		devRows, devErr = enumerateDevices(ctx)
 	}()
 	go func() {
 		defer wg.Done()
-		pkgRows, pkgErr = pnputil.EnumeratePackages(ctx)
+		pkgRows, pkgErr = enumeratePackages(ctx)
 	}()
 	wg.Wait()
 
@@ -108,7 +119,7 @@ func Run(ctx context.Context, opt Options) (*model.Report, error) {
 			ClassGUID:    r.ClassGUID,
 			Manufacturer: strings.TrimSpace(r.Manufacturer),
 			Status:       r.Status,
-			ProblemCode:  r.ProblemCode,
+			ProblemCode:  NormalizeProblemCode(r.Status, r.ProblemCode),
 			DriverInf:    r.DriverName,
 			HardwareID:   DeriveHardwareID(r.InstanceID),
 			CatalogQuery: DeriveCatalogQuery(r.InstanceID),
@@ -488,6 +499,10 @@ func providerIsMicrosoft(provider string) bool {
 // runCatalog checks the Microsoft Update Catalog for newer drivers on devices
 // that use a vendor-supplied driver or have a problem.
 func runCatalog(ctx context.Context, devices []model.Device, rep *model.Report, opt Options, note func(string, ...any), progress func(string, int, int)) {
+	if rep.OS.BuildNumber() == 0 {
+		note("Microsoft Update Catalog check skipped: the Windows version could not be determined.")
+		return
+	}
 	type candidate struct {
 		devIdx int
 		query  string
@@ -497,7 +512,7 @@ func runCatalog(ctx context.Context, devices []model.Device, rep *model.Report, 
 	var queries []string
 	for i := range devices {
 		d := &devices[i]
-		if d.Synthetic || d.CatalogQuery == "" || d.Update != nil {
+		if d.Synthetic || d.Internal || d.CatalogQuery == "" || d.Update != nil {
 			continue
 		}
 		// Only third-party drivers, or devices with a problem / no driver.

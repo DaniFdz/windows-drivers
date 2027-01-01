@@ -172,14 +172,23 @@ internal/vercmp/        driver version/date comparison rules
 internal/apply/         elevated helper (restore point, WUA install, catalog verify + install, device repairs)
 internal/repair/        what to do about a broken device: recommendation + explanation per Windows error code
 internal/ui/            native Win32 window: HeroUI theme, views, input, snapshot
+internal/testutil/      synthetic catalog pages and pnputil CSV builders for tests
 tools/genicon/          converts shapes into assets/icon.ico
 testdata/               captured fixtures for parsers and catalog selection
 docs/                   screenshots
 ```
 
+### Tests
+
+`go test ./...` runs on Linux, macOS and Windows with no Windows-only dependencies:
+
+- **Unit tests** for every pure package: version/date comparison rules, catalog HTML and download-dialog parsing, applicability rules per Windows version, pnputil CSV parsing, problem-code recommendations, inventory parsing and memory summary, driver-store INF scanning, action construction, report statistics and ordering, and the demo data's invariants.
+- **Synthetic hardware zoo** (`internal/scan/pipeline_test.go`): the scan sources (`readInventory`, `enumerateDevices`, `enumeratePackages`) and the catalog base URL are injectable, so the whole scan pipeline runs against invented machines and a fake local catalog server. Scenarios cover a Windows 11 24H2 machine with AMD, Intel, NVIDIA, Qualcomm and Realtek devices (problem codes 22, 28, 31 and 52, a missing driver, an outdated catalog driver, a Windows Update–matched driver, a pending Windows Update item with no device attached, hidden internal nodes and Microsoft inbox drivers that must be left alone), a Windows 10 22H2 machine that must ignore Windows 11-only and "Vibranium" catalog rows, an all-healthy machine, catalog outage, inventory failure, Windows Update failure with `--no-catalog`, and a driver-store enumeration failure.
+
 ### CI and releases
 
 - Every push to `main` and every pull request runs **CI** (`.github/workflows/ci.yml`): `go vet`, `go test`, `./build.sh`, and uploads `windows-drivers.exe` + its SHA-256 as a build artifact.
+- A second CI job, **windows-smoke**, runs the same tests on `windows-latest`, builds the executable there, performs a read-only real scan of the runner's own hardware (`--scan --json --no-catalog`) and checks the report (real OS build, devices listed, no inventory failure), then renders the four mock views offscreen and uploads the scan report and screenshots as the `windows-smoke` artifact.
 - Pushing a tag like `v1.0.0` runs the **Release** workflow (`.github/workflows/release.yml`): builds with the tag as the app version and publishes a GitHub release with `windows-drivers.exe` and `windows-drivers.exe.sha256` attached.
 
 ## Contributing
