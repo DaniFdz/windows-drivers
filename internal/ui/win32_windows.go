@@ -507,7 +507,6 @@ func utf16Array(s string) []uint16 { return u16(s) }
 
 func loword(v uintptr) int               { return int(v & 0xFFFF) }
 func hiword(v uintptr) int               { return int((v >> 16) & 0xFFFF) }
-func lparamPtr(l uintptr) unsafe.Pointer { return unsafe.Pointer(l) }
 
 // gdiplusToken is returned by GdiplusStartup and never shut down (process exit).
 var gdiplusToken uintptr

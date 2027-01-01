@@ -58,8 +58,11 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      # -unsafeptr is off here only because the window procedure and clipboard
+      # code convert OS-supplied lParam / GlobalLock pointers (Win32 patterns the
+      # analyzer cannot verify). Linux never compiles those _windows.go files.
       - name: Vet
-        run: go vet ./...
+        run: go vet -unsafeptr=false ./...
 
       - name: Test on Windows
         run: go test ./...
