@@ -1,0 +1,7 @@
+InstanceId,DeviceDescription,ClassName,ClassGuid,ManufacturerName,Status,ProblemCode,ProblemStatus,DriverName,ExtensionDriverNames
+"PCI\VEN_10EC&DEV_8168&SUBSYS_12345678&REV_15\01000000684CE00000","Demo Ethernet Controller","Net","{4d36e972-e325-11ce-bfc1-08002be10318}","Contoso","Started","","","oem11.inf",""
+"PCI\VEN_8086&DEV_1234&SUBSYS_12345678&REV_20\3&11583659&0&A0","Demo Wireless Adapter","Net","{4d36e972-e325-11ce-bfc1-08002be10318}","Fabrikam","Problem","31","0xC0000001","oem12.inf",""
+"USB\VID_1234&PID_5678&MI_00\7&11223344&0&0000","Demo Bluetooth Radio","Bluetooth","{e0cbf06c-cd8b-4647-bb8a-263b43f0f974}","Fabrikam","Started","","","oem13.inf",""
+"ACPI\PNP0501\0","Communications Port (COM1)","Ports","{4d36e978-e325-11ce-bfc1-08002be10318}","(Standard port types)","Disabled","","","msports.inf",""
+"USB\VID_1234&PID_9999\5&55667788&0&1","Demo Camera","Camera","{ca3d4e2c-6a1b-4f3e-9a2b-1c2d3e4f5a6b}","Generic","Problem","28","0xC0000490","",""
+"ACPI\PNP0C02\0","Motherboard resources","System","{4d36e97d-e325-11ce-bfc1-08002be10318}","(Standard system devices)","Stopped","","","machine.inf",""

@@ -1,0 +1,39 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build release executable
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}" ./build.sh
+          cd dist
+          sha256sum windows-drivers.exe > windows-drivers.exe.sha256
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" \
+            "dist/windows-drivers.exe" \
+            "dist/windows-drivers.exe.sha256" \
+            --title "windows-drivers ${VERSION}" \
+            --generate-notes

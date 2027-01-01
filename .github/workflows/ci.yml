@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test ./...
+
+      - name: Build Windows executable
+        run: ./build.sh
+
+      - name: Checksum
+        run: sha256sum dist/windows-drivers.exe | tee dist/windows-drivers.exe.sha256
+
+      - name: Upload executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-drivers-exe
+          path: |
+            dist/windows-drivers.exe
+            dist/windows-drivers.exe.sha256
+          if-no-files-found: error

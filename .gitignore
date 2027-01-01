@@ -1,0 +1,4 @@
+dist/
+*.exe
+testdata/live_*
+*.tmp
